@@ -1,13 +1,12 @@
 package dev.fangda.lapiseditor;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.res.Configuration;
-import android.content.res.ColorStateList;
 import android.database.Cursor;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
@@ -18,356 +17,797 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
-import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONException;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.text.NumberFormat;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import static dev.fangda.lapiseditor.Ui.*;
+
 public final class EditorActivity extends Activity {
-    private static final int OPEN_SAVE = 10;
-    private static final int CREATE_SAVE = 11;
-    private static final Uri EXVIUS_SAVES = DocumentsContract.buildDocumentUri(
+    private static final int OPEN_SAVE = 10, CREATE_SAVE = 11;
+    private static final Uri SAVES = DocumentsContract.buildDocumentUri(
             "com.android.externalstorage.documents", "primary:Download/Exvius Saves");
-
+    private static final String[] TABS = {"账户信息", "物品修改", "装备", "兵员"};
     private final ExecutorService files = Executors.newSingleThreadExecutor();
-    private int surface;
-    private int panel;
-    private int text;
-    private int muted;
-    private int accent;
-    private int onAccent;
-    private int error;
-    private TextView status;
-    private TextView currentBalance;
-    private LinearLayout editor;
-    private EditText amount;
-    private Button choose;
-    private Button export;
-    private SaveArchive archive;
-    private Uri source;
-    private String sourceName;
-    private boolean busy;
+    private final String[] queries = {"", "", "", ""};
+    private final int[] filters = new int[4], positions = new int[4];
+    private final LinearLayout[] tabs = new LinearLayout[4];
+    private final Glyph[] symbols = new Glyph[4];
+    private final TextView[] captions = new TextView[4];
+    private Ui ui;
+    private Catalog catalog;
+    private EditSession session;
+    private InventoryAdapter adapter;
+    private Uri source, deferredOutput;
+    private String filename = "", saved = "{}";
+    private int tab = 1;
+    private boolean busy, switching;
+    private LinearLayout open, save, inventory, chips, account;
+    private HorizontalScrollView chipScroll;
+    private ScrollView accountScroll;
+    private EditText search;
+    private TextView fileTitle, status, count, column, empty, saveLabel;
+    private Glyph clear, saveIcon;
+    private ListView list;
 
-    @Override
-    public void onCreate(Bundle state) {
-        boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
-        if (dark) {
-            setTheme(android.R.style.Theme_Material_NoActionBar);
-        }
+    @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        surface = dark ? 0xff111719 : 0xfff4f8f7;
-        panel = dark ? 0xff1c272b : 0xffe4efed;
-        text = dark ? 0xffe6f0ef : 0xff122627;
-        muted = dark ? 0xffb8caca : 0xff425d5b;
-        accent = dark ? 0xff9bdad2 : 0xff14665f;
-        onAccent = dark ? 0xff0d3834 : 0xffffffff;
-        error = dark ? 0xffffb4ab : 0xffa12722;
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(surface);
-        scroll.setFillViewport(true);
-        scroll.setOnApplyWindowInsetsListener((view, windowInsets) -> {
-            var insets = windowInsets.getInsets(WindowInsets.Type.systemBars()
+        ui = new Ui(this);
+        adapter = new InventoryAdapter(ui);
+        getWindow().setDecorFitsSystemWindows(false);
+        LinearLayout root = ui.box(true);
+        root.setBackgroundColor(BG);
+        root.setFocusableInTouchMode(true);
+        // The keyboard hands focus to this container after search. It isn't a button.
+        root.setDefaultFocusHighlightEnabled(false);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            var bars = insets.getInsets(WindowInsets.Type.systemBars()
                     | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-            view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
-            return windowInsets;
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
         });
-        FrameLayout frame = new FrameLayout(this);
-        scroll.addView(frame);
-        LinearLayout form = new LinearLayout(this);
-        form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(24), dp(34), dp(24), dp(32));
-        frame.addView(form, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
-        form.setFocusableInTouchMode(true);
-
-        TextView title = label("Lapis 存档编辑器", 28, text, true);
-        title.setAccessibilityHeading(true);
-        add(form, title, 0);
-        add(form, label("编辑 FFBE Offline 导出存档中的免费 Lapis，再另存为 ZIP。", 16, muted, false), 10);
-
-        choose = button("选择存档 ZIP", false);
-        choose.setOnClickListener(view -> {
-            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/zip")
-                    .addCategory(Intent.CATEGORY_OPENABLE)
-                    .putExtra(DocumentsContract.EXTRA_INITIAL_URI, EXVIUS_SAVES);
-            startActivityForResult(pick, OPEN_SAVE);
-        });
-        add(form, choose, 26);
-
-        editor = new LinearLayout(this);
-        editor.setOrientation(LinearLayout.VERTICAL);
-        editor.setPadding(dp(20), dp(20), dp(20), dp(20));
-        editor.setBackground(shape(panel, 16));
-        editor.setVisibility(View.GONE);
-        add(form, editor, 20);
-        currentBalance = label("", 24, text, true);
-        add(editor, currentBalance, 0);
-        TextView newBalance = label("新的免费 Lapis", 14, muted, true);
-        add(editor, newBalance, 20);
-        amount = new EditText(this);
-        amount.setId(View.generateViewId());
-        newBalance.setLabelFor(amount.getId());
-        amount.setSingleLine();
-        amount.setTextColor(text);
-        amount.setTextSize(20);
-        amount.setMinHeight(dp(56));
-        amount.setSelectAllOnFocus(true);
-        amount.setInputType(InputType.TYPE_CLASS_NUMBER);
-        amount.addTextChangedListener(new TextWatcher() {
-            public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
-            public void onTextChanged(CharSequence value, int start, int before, int count) {
-                updateExport();
+        buildHeader(root);
+        accountScroll = new ScrollView(this);
+        accountScroll.setVisibility(View.GONE);
+        account = ui.box(true);
+        ui.pad(account, 16, 14);
+        accountScroll.addView(account);
+        ui.flex(root, accountScroll);
+        buildList(root);
+        buildNavigation(root);
+        setContentView(root);
+        root.requestFocus();
+        setBusy(true, "正在加载本地图鉴…");
+        if (state != null) {
+            tab = state.getInt("tab", 1);
+            for (int i = 0; i < 4; i++) {
+                queries[i] = state.getString("q" + i, "");
+                filters[i] = state.getInt("f" + i, 0);
+                positions[i] = state.getInt("p" + i, 0);
             }
-            public void afterTextChanged(Editable value) {}
+        }
+        files.execute(() -> {
+            try {
+                Catalog loaded = new Catalog(getAssets().open("catalog.tsv"), getAssets().open("levels.tsv"));
+                EditSession preview = new EditSession(loaded, null);
+                postIfAlive(() -> {
+                    catalog = loaded;
+                    session = preview;
+                    setBusy(false, null);
+                    showTab(tab);
+                    if (deferredInput != null) {
+                        Uri chosen = deferredInput;
+                        deferredInput = null;
+                        load(chosen, null);
+                    } else if (state != null && state.containsKey("source")) {
+                        load(Uri.parse(state.getString("source")), state);
+                    }
+                });
+            } catch (Exception error) { failure("无法读取本地图鉴", error); }
         });
-        add(editor, amount, 4);
+    }
 
-        export = button("导出修改后的 ZIP", true);
-        export.setOnClickListener(view -> chooseOutput());
-        export.setEnabled(false);
-        add(editor, export, 14);
-
-        status = label("先在游戏的 Manage saves 中导出一个存档。", 14, muted, false);
+    private void buildHeader(LinearLayout root) {
+        LinearLayout top = ui.box(false);
+        ui.pad(top, 12, 8);
+        ui.put(root, top, -1, 68);
+        open = ui.box(false);
+        open.setContentDescription("打开存档");
+        ui.flex(top, open);
+        ui.surface(open, Color.TRANSPARENT, 12, 0);
+        ui.put(open, ui.icon(OPEN, PINK, 27), 38, 44);
+        ui.space(open, 6);
+        LinearLayout labels = ui.box(true);
+        labels.setGravity(Gravity.CENTER_VERTICAL);
+        ui.flex(open, labels);
+        fileTitle = ui.line("打开存档", 16, INK, true);
+        ui.put(labels, fileTitle, -1, -2);
+        ui.space(labels, 3);
+        status = ui.line("", 12, DIM, false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        add(form, status, 20);
-        setContentView(scroll);
-        scroll.post(() -> {
-            WindowInsetsController controller = scroll.getWindowInsetsController();
-            if (controller != null) {
-                int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                controller.setSystemBarsAppearance(dark ? 0 : lightBars, lightBars);
+        ui.put(labels, status, -1, -2);
+        open.setOnClickListener(v -> confirmReplace());
+        Glyph help = ui.icon(INFO, DIM, 20);
+        help.setContentDescription("使用说明");
+        help.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        help.setOnClickListener(v -> help());
+        ui.put(top, help, 40, 48);
+        ui.space(top, 4);
+        save = ui.box(false);
+        ui.pad(save, 12, 0);
+        ui.put(top, save, -2, 44);
+        saveIcon = ui.icon(SAVE, DIM, 18);
+        ui.put(save, saveIcon, 18, 22);
+        ui.space(save, 6);
+        saveLabel = ui.line("另存副本", 14, DIM, true);
+        ui.put(save, saveLabel, -2, -2);
+        save.setOnClickListener(v -> review());
+    }
+
+    private void buildList(LinearLayout root) {
+        inventory = ui.box(true);
+        ui.flex(root, inventory);
+        LinearLayout field = ui.box(false);
+        field.setBackground(ui.shape(PANEL, 14, BORDER));
+        LinearLayout.LayoutParams space = new LinearLayout.LayoutParams(-1, ui.dp(50));
+        space.setMargins(ui.dp(16), ui.dp(6), ui.dp(16), ui.dp(4));
+        inventory.addView(field, space);
+        search = new EditText(this);
+        search.setSingleLine();
+        search.setTextColor(INK);
+        search.setTextSize(15);
+        search.setHintTextColor(DIM);
+        search.setBackground(null);
+        search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        search.setPadding(ui.dp(14), 0, 0, 0);
+        search.setOnEditorActionListener((v, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+            hideKeyboard();
+            return true;
+        });
+        ui.flex(field, search);
+        clear = ui.icon(CLOSE, DIM, 18);
+        clear.setContentDescription("清除搜索");
+        clear.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        clear.setVisibility(View.GONE);
+        clear.setOnClickListener(v -> search.setText(""));
+        ui.put(field, clear, 40, -1);
+        Glyph find = ui.icon(SEARCH, BLUE, 24);
+        find.setContentDescription("搜索");
+        find.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        find.setOnClickListener(v -> {
+            if (search.length() == 0) {
+                search.requestFocus();
+                getSystemService(InputMethodManager.class).showSoftInput(search, 0);
+            } else hideKeyboard();
+        });
+        ui.put(field, find, 48, -1);
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            public void afterTextChanged(Editable text) {
+                clear.setVisibility(text.length() == 0 ? View.GONE : View.VISIBLE);
+                if (switching || session == null || tab == 0) return;
+                queries[tab] = text.toString();
+                refresh(true);
             }
         });
-        form.requestFocus();
-        if (state != null && state.getString("source") != null) {
-            open(Uri.parse(state.getString("source")), state.getString("amount"));
+        chipScroll = new HorizontalScrollView(this);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        chipScroll.setClipToPadding(false);
+        ui.pad(chipScroll, 16, 0);
+        chips = ui.box(false);
+        chipScroll.addView(chips);
+        ui.put(inventory, chipScroll, -1, 49);
+        LinearLayout header = ui.box(false);
+        ui.pad(header, 16, 0);
+        header.setBackgroundColor(0xff17191f);
+        TextView icon = ui.line("图标", 12, DIM, false);
+        icon.setGravity(Gravity.CENTER);
+        ui.put(header, icon, 46, -1);
+        ui.space(header, 13);
+        count = ui.line("", 12, DIM, true);
+        ui.flex(header, count);
+        column = ui.line("数量", 12, DIM, true);
+        ui.put(header, column, -2, -1);
+        ui.put(inventory, header, -1, 32);
+
+        FrameLayout viewport = new FrameLayout(this);
+        list = new ListView(this);
+        list.setDivider(new ColorDrawable(0xff252731));
+        list.setDividerHeight(Math.max(1, ui.dp(0.6f)));
+        StateListDrawable pressed = new StateListDrawable();
+        pressed.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(0x20ffaaca));
+        pressed.addState(new int[]{android.R.attr.state_focused}, new ColorDrawable(0x1580c8ff));
+        pressed.addState(new int[]{}, new ColorDrawable(Color.TRANSPARENT));
+        list.setSelector(pressed);
+        list.setDrawSelectorOnTop(true);
+        list.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+        list.setAdapter(adapter);
+        list.setOnItemClickListener((parent, view, index, id) -> {
+            if (!busy && index < adapter.getCount()) edit(adapter.getItem(index));
+        });
+        viewport.addView(list);
+        empty = ui.text("", 15, DIM, false);
+        empty.setGravity(Gravity.CENTER);
+        empty.setLineSpacing(ui.dp(6), 1);
+        ui.pad(empty, 24, 12);
+        viewport.addView(empty);
+        list.setEmptyView(empty);
+        ui.flex(inventory, viewport);
+    }
+
+    private void buildNavigation(LinearLayout root) {
+        LinearLayout nav = ui.box(false);
+        nav.setBackgroundColor(0xff17191f);
+        ui.pad(nav, 8, 8);
+        ui.put(root, nav, -1, 78);
+        for (int i = 0; i < TABS.length; i++) {
+            int index = i;
+            if (i > 0) ui.space(nav, 4);
+            LinearLayout cell = tabs[i] = ui.box(true);
+            cell.setGravity(Gravity.CENTER);
+            symbols[i] = ui.icon(i, DIM, 23);
+            ui.put(cell, symbols[i], 26, 26);
+            ui.space(cell, 3);
+            captions[i] = ui.line(TABS[i], 12, DIM, true);
+            ui.put(cell, captions[i], -2, -2);
+            cell.setOnClickListener(v -> {
+                if (session == null || busy) return;
+                if (index == tab && tab > 0) list.setSelection(0);
+                else showTab(index);
+            });
+            ui.flex(nav, cell);
         }
     }
 
-    @Override
-    protected void onSaveInstanceState(Bundle state) {
-        super.onSaveInstanceState(state);
-        if (source != null) {
-            state.putString("source", source.toString());
-            state.putString("amount", amount.getText().toString());
+    private void showTab(int next) {
+        hideKeyboard();
+        if (tab != next && tab > 0) positions[tab] = list.getFirstVisiblePosition();
+        tab = next;
+        for (int i = 0; i < tabs.length; i++) {
+            boolean active = tab == i;
+            ui.surface(tabs[i], active ? PINK : Color.TRANSPARENT, 15, 0);
+            tabs[i].setSelected(active);
+            symbols[i].tint(active ? BG : DIM);
+            captions[i].setTextColor(active ? BG : DIM);
         }
-    }
-
-    @Override
-    protected void onDestroy() {
-        files.shutdown();
-        super.onDestroy();
-    }
-
-    @Override
-    protected void onActivityResult(int request, int result, Intent data) {
-        super.onActivityResult(request, result, data);
-        if (result != RESULT_OK || data == null || data.getData() == null) {
+        accountScroll.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
+        inventory.setVisibility(tab == 0 ? View.GONE : View.VISIBLE);
+        if (tab == 0) {
+            buildAccount();
             return;
         }
-        Uri uri = data.getData();
-        if (request == OPEN_SAVE) {
-            try {
-                getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } catch (SecurityException ignored) {
-                // This provider only grants access while the activity is open.
-            }
-            open(uri, null);
-        } else if (request == CREATE_SAVE && archive != null) {
-            if (uri.equals(source)) {
-                message("请选择新文件，避免覆盖原存档。", true);
-                return;
-            }
-            write(uri);
+        switching = true;
+        search.setText(queries[tab]);
+        search.setSelection(search.length());
+        search.setHint(tab == 3 ? "搜索兵员名、英文名或编号" : tab == 2
+                ? "搜索装备名、英文名或编号" : "搜索物品名、英文名或编号");
+        switching = false;
+        chipScroll.scrollTo(0, 0);
+        showFilters();
+        refresh(false);
+        list.setSelection(Math.max(0, positions[tab]));
+    }
+
+    private void showFilters() {
+        chips.removeAllViews();
+        addFilter(0, "全部");
+        if (session.source != null && tab != 3) addFilter(1, "已持有");
+        if (session.source != null) addFilter(2, "已修改");
+        if (tab == 1) {
+            addFilter(Catalog.ITEM, "道具");
+            addFilter(Catalog.TICKET, "重要");
+            addFilter(Catalog.MATERIA, "能力");
+        }
+        if (tab == 3 && session.source == null) {
+            ui.put(chips, ui.line("打开存档后可编辑已有兵员", 12, DIM, false), -2, -2);
         }
     }
 
-    private void open(Uri uri, String restoredAmount) {
-        setBusy(true);
-        message("正在读取并校验存档…", false);
-        files.execute(() -> {
-            try (InputStream input = getContentResolver().openInputStream(uri)) {
-                if (input == null) {
-                    throw new IOException("所选文件无法打开");
-                }
-                SaveArchive loaded = SaveArchive.read(input);
-                String name = filename(uri);
-                runOnUiThread(() -> {
-                    source = uri;
-                    sourceName = name;
-                    archive = loaded;
-                    presentArchive(restoredAmount);
-                    setBusy(false);
-                });
-            } catch (IOException | JSONException | SecurityException exception) {
-                reportFileError("无法读取存档", exception);
-            }
+    private void addFilter(int code, String label) {
+        boolean active = code == filters[tab];
+        TextView chip = ui.button(label, active ? PINK : DIM, active ? DEEP : PANEL, () -> {
+            filters[tab] = code;
+            hideKeyboard();
+            showFilters();
+            refresh(true);
         });
+        chip.setSelected(active);
+        chip.setTextSize(13);
+        ui.pad(chip, 8, 0);
+        chip.setMinHeight(0);
+        ui.put(chips, chip, -2, 34);
+        ui.space(chips, 6);
     }
 
-    private void presentArchive(String restoredAmount) {
-        String balance = NumberFormat.getIntegerInstance(Locale.getDefault()).format(archive.balance());
-        currentBalance.setText("当前免费 Lapis  " + balance);
-        amount.setText(restoredAmount != null ? restoredAmount : Integer.toString(archive.balance()));
-        editor.setVisibility(View.VISIBLE);
-        message("已打开 " + sourceName, false);
+    private void refresh(boolean toTop) {
+        if (tab == 0) {
+            buildAccount();
+            return;
+        }
+        adapter.filter(session, tab, filters[tab], queries[tab]);
+        String prefix = tab == 3 ? "兵员名" : tab == 2 ? "装备名" : "物品名";
+        count.setText(prefix + "  ·  " + ui.number(adapter.getCount()));
+        column.setText(tab == 3 ? "等级" : "数量");
+        empty.setText(filters[tab] == 2 && search.length() == 0 ? "此页还没有修改"
+                : search.length() > 0 ? "没有匹配的结果\n试试名称中的一部分或数字编号" : "暂无记录");
+        if (toTop) list.setSelection(0);
+    }
+
+    private void buildAccount() {
+        account.removeAllViews();
+        boolean loaded = session.source != null;
+        String player = !loaded ? "从游戏导出存档" : !session.player.isEmpty() ? session.player
+                : session.source.profile.isEmpty() ? "当前存档" : session.source.profile;
+        ui.put(account, ui.line(player, 24, INK, true), -1, -2);
+        ui.space(account, 8);
+        String sub = loaded ? (session.rank == 0 ? "" : "等级 " + session.rank + "   ·   ")
+                + "兵员 " + session.units.size() + "   ·   " + filename
+                : "在游戏菜单中选择「管理存档」→「导出存档」，再打开导出的 ZIP。";
+        ui.put(account, ui.text(sub, 14, DIM, false), -1, -2);
+        ui.space(account, 20);
+        if (!loaded) {
+            ui.put(account, ui.button("打开存档 ZIP", BG, PINK, this::confirmReplace), -1, 48);
+            ui.space(account, 22);
+        }
+        currency(EditSession.LAPIS, BLUE);
+        currency(EditSession.GIL, GOLD);
+        if (loaded) {
+            ui.space(account, 6);
+            ui.put(account, ui.text("付费宝石  " + ui.number(session.paid) + "  ·  保持原值", 14, DIM, false), -1, -2);
+            ui.space(account, 18);
+            if (session.size() > 0) {
+                ui.put(account, ui.button("查看 " + session.size() + " 项修改", PINK,
+                        DEEP, this::review), -1, 48);
+                ui.space(account, 8);
+                ui.put(account, ui.button("撤销全部修改", DIM, PANEL, this::reset), -1, 48);
+            }
+        }
+        ui.space(account, 20);
+        ui.put(account, ui.text("修改仅保留在编辑器中。另存副本后，回游戏导入新文件。原存档保持不变。",
+                13, DIM, false), -1, -2);
+    }
+
+    private void currency(String key, int color) {
+        EditSession.Row row = session.all.get(key);
+        LinearLayout card = ui.box(false);
+        ui.surface(card, PANEL, 16, session.changed(row) ? PINK : BORDER);
+        ui.pad(card, 18, 14);
+        LinearLayout value = ui.box(true);
+        value.setGravity(Gravity.CENTER_VERTICAL);
+        ui.flex(card, value);
+        ui.put(value, ui.line(row.entry.name, 14, color, true), -1, -2);
+        ui.space(value, 6);
+        ui.put(value, ui.line(session.source == null ? "—" : ui.number(session.value(row)),
+                26, session.changed(row) ? PINK : INK, true), -1, -2);
+        if (session.source != null) {
+            ui.put(card, ui.icon(EDIT, color, 21), 34, 40);
+            card.setOnClickListener(v -> { if (!busy) edit(row); });
+        }
+        ui.put(account, card, -1, 98);
+        ui.space(account, 12);
+    }
+
+    private void edit(EditSession.Row row) {
+        hideKeyboard();
+        Catalog.Entry e = row.entry;
+        boolean money = e.kind == 0, unit = e.kind == Catalog.UNIT;
+        LinearLayout box = ui.box(true);
+        ui.pad(box, 22, 18);
+        if (!money) {
+            ui.put(box, ui.text(e.category() + "  ·  " + e.id + (unit && session.source != null
+                    ? "\n实例  " + row.key.substring(3) : ""), 13, BLUE, false), -1, -2);
+            ui.space(box, 8);
+        }
+        ui.put(box, ui.text(e.name, 20, INK, true), -1, -2);
+        if (!e.english.isEmpty() && !e.english.equals(e.name)) {
+            ui.space(box, 4);
+            ui.put(box, ui.text(e.english, 13, DIM, false), -1, -2);
+        }
+        if (!e.detail.isEmpty()) {
+            ui.space(box, 10);
+            ui.put(box, ui.text(unit && e.limit > 0 ? e.detail + "  ·  等级上限 " + e.limit : e.detail,
+                    14, INK, false), -1, -2);
+        }
+        ui.space(box, 16);
+        AlertDialog dialog = panel(box);
+        if (!row.editable) {
+            ui.put(box, ui.text(session.source == null ? "图鉴预览，打开存档后才能修改。"
+                    : "当前记录没有可安全调整的范围，仅供查看。", 14, DIM, false), -1, -2);
+            ui.space(box, 12);
+            if (session.source == null) {
+                ui.put(box, ui.button("打开存档", BG, PINK, () -> {
+                    dialog.dismiss();
+                    confirmReplace();
+                }), -1, 48);
+            } else ui.put(box, ui.button("关闭", INK, BORDER, dialog::dismiss), -1, 48);
+            dialog.show();
+            return;
+        }
+        String range = "原值 " + ui.number(row.original) + "    ·    范围 " + ui.number(row.min) + " – " + ui.number(row.max);
+        ui.put(box, ui.text(range, 13, DIM, false), -1, -2);
+        if (unit || row.min > 0) {
+            ui.space(box, 6);
+            ui.put(box, ui.text(unit ? "修改等级将同步累计经验，本级进度归零。"
+                    : "已装备或携带的数量不能扣除。", 13, GOLD, false), -1, -2);
+        }
+        ui.space(box, 10);
+        EditText number = new EditText(this);
+        number.setBackground(ui.shape(BG, 12, BORDER));
+        number.setInputType(InputType.TYPE_CLASS_NUMBER);
+        number.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        number.setTextColor(INK);
+        number.setSingleLine();
+        number.setTextSize(22);
+        number.setGravity(Gravity.CENTER);
+        number.setContentDescription(unit ? "新等级" : "新数量");
+        number.setText(Integer.toString(session.value(row)));
+        number.setSelectAllOnFocus(true);
+        ui.put(box, number, -1, 54);
+        ui.space(box, 8);
+        LinearLayout steps = ui.box(false);
+        ui.flex(steps, ui.button("原值", DIM, BG, () -> setNumber(number, row.original)));
+        for (int step : new int[]{1, unit ? 10 : money ? 10000 : 100}) {
+            ui.space(steps, 6);
+            String caption = step == 10000 ? "＋１万" : "＋" + step;
+            TextView add = ui.button(caption, BLUE, BG, () -> {
+                int current = input(number);
+                if (current < 0) current = row.min;
+                setNumber(number, (int) Math.min(row.max, (long) current + step));
+            });
+            ui.pad(add, 2, 0);
+            ui.flex(steps, add);
+        }
+        if (!money) {
+            ui.space(steps, 6);
+            ui.flex(steps, ui.button("上限", BLUE, BG, () -> setNumber(number, row.max)));
+        }
+        ui.put(box, steps, -1, 42);
+        TextView error = ui.text("", 13, PINK, false);
+        ui.put(box, error, -1, -2);
+        Runnable apply = () -> {
+            try {
+                session.set(row, input(number));
+                dialog.dismiss();
+                updateHeader();
+                refresh(false);
+            } catch (IllegalArgumentException ex) {
+                error.setText(ex.getMessage());
+            }
+        };
+        number.setOnEditorActionListener((v, code, event) -> {
+            if (code != EditorInfo.IME_ACTION_DONE) return false;
+            apply.run();
+            return true;
+        });
+        LinearLayout actions = ui.box(false);
+        ui.flex(actions, ui.button("取消", DIM, BORDER, dialog::dismiss));
+        ui.space(actions, 10);
+        ui.flex(actions, ui.button("应用修改", BG, PINK, apply));
+        ui.put(box, actions, -1, 48);
+        dialog.show();
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        number.requestFocus();
+        number.selectAll();
+    }
+
+    private void setNumber(EditText number, int value) {
+        number.setText(Integer.toString(value));
+        number.setSelection(number.length());
+    }
+
+    private int input(EditText number) {
+        try { return Integer.parseInt(number.getText().toString().trim()); }
+        catch (NumberFormatException bad) { return -1; }
+    }
+
+    private AlertDialog panel(LinearLayout box) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(scroll).create();
+        dialog.getWindow().setBackgroundDrawable(ui.shape(PANEL, 22, BORDER));
+        return dialog;
+    }
+
+    private void review() {
+        if (busy || session == null || session.size() == 0) return;
+        hideKeyboard();
+        var rows = session.edited();
+        LinearLayout body = ui.box(true);
+        ui.pad(body, 18, 16);
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(body).create();
+        dialog.getWindow().setBackgroundDrawable(ui.shape(PANEL, 22, BORDER));
+        TextView heading = ui.line("核对修改  ·  " + rows.size(), 20, INK, true);
+        ui.put(body, heading, -1, -2);
+        ui.space(body, 5);
+        ui.put(body, ui.line("点条目重新编辑，点右侧箭头撤销", 13, DIM, false), -1, -2);
+        ui.space(body, 12);
+        ListView changes = new ListView(this);
+        changes.setDivider(new ColorDrawable(BORDER));
+        changes.setDividerHeight(ui.dp(1));
+        changes.setAdapter(new android.widget.BaseAdapter() {
+            public int getCount() { return rows.size(); }
+            public EditSession.Row getItem(int index) { return rows.get(index); }
+            public long getItemId(int index) { return index; }
+            public View getView(int index, View recycled, android.view.ViewGroup parent) {
+                EditSession.Row row = getItem(index);
+                LinearLayout cell = ui.box(false);
+                LinearLayout detail = ui.box(true);
+                ui.pad(detail, 1, 10);
+                cell.addView(detail, new LinearLayout.LayoutParams(0, -2, 1));
+                boolean unit = row.entry.kind == Catalog.UNIT;
+                String extra = unit ? "  #" + row.key.substring(3) : "";
+                ui.put(detail, ui.text(row.entry.name + extra, 15, INK, true), -1, -2);
+                ui.space(detail, 4);
+                String delta = (unit ? "等级  " : "") + ui.number(row.original) + "   →   " + ui.number(session.value(row));
+                ui.put(detail, ui.text(delta, 14, PINK, true), -1, -2);
+                detail.setOnClickListener(v -> { dialog.dismiss(); edit(row); });
+                Glyph undo = ui.icon(RESET, BLUE, 20);
+                undo.setContentDescription("撤销" + row.entry.name);
+                undo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+                undo.setOnClickListener(v -> {
+                    session.revert(row);
+                    rows.remove(row);
+                    updateHeader();
+                    refresh(false);
+                    if (rows.isEmpty()) dialog.dismiss();
+                    else {
+                        heading.setText("核对修改  ·  " + rows.size());
+                        notifyDataSetChanged();
+                    }
+                });
+                ui.put(cell, undo, 44, 48);
+                return cell;
+            }
+        });
+        body.addView(changes, new LinearLayout.LayoutParams(-1, -2, 1));
+        ui.space(body, 12);
+        LinearLayout actions = ui.box(false);
+        ui.flex(actions, ui.button("返回", INK, BORDER, dialog::dismiss));
+        ui.space(actions, 10);
+        ui.flex(actions, ui.button("另存副本", BG, PINK, () -> { dialog.dismiss(); chooseOutput(); }));
+        ui.put(body, actions, -1, 48);
+        dialog.show();
+    }
+
+    private void reset() {
+        if (busy) return;
+        new AlertDialog.Builder(this).setMessage("撤销本次全部修改？已另存的文件不受影响。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("全部撤销", (d, index) -> {
+                    session.clear();
+                    saved = "{}";
+                    updateHeader();
+                    refresh(true);
+                }).show();
+    }
+
+    private void help() {
+        new AlertDialog.Builder(this).setTitle("使用存档编辑器")
+                .setMessage("１　在游戏菜单中进入「管理存档」，导出存档 ZIP。\n\n"
+                        + "２　点左上角打开存档。搜索中文、英文或编号，点一行改数量或等级。点「原值」可撤销单项修改。\n\n"
+                        + "３　点右上角核对修改并另存副本。在游戏中导入新 ZIP，建议先选空槽验证。\n\n"
+                        + "目录基于 r54。无需打开游戏资源包，也不需要解压。")
+                .setPositiveButton("知道了", null).show();
+    }
+
+    private void setBusy(boolean value, String message) {
+        busy = value;
+        updateHeader();
+        if (message != null) status.setText(message);
+    }
+
+    private void updateHeader() {
+        boolean active = !busy && session != null;
+        boolean loaded = active && source != null;
+        boolean changed = loaded && session.size() > 0;
+        open.setEnabled(active);
+        search.setEnabled(active);
+        save.setEnabled(changed);
+        saveLabel.setText(changed ? "另存 · " + session.size() : "另存副本");
+        saveLabel.setTextColor(changed ? BG : DIM);
+        saveIcon.tint(changed ? BG : DIM);
+        save.setContentDescription(changed ? "另存副本，" + session.size() + " 项修改" : "另存副本");
+        ui.surface(save, changed ? PINK : PANEL, 12, 0);
+        if (!busy) {
+            fileTitle.setText(loaded ? filename : "打开存档");
+            status.setTextColor(changed ? (dirty() ? PINK : MINT) : DIM);
+            status.setText(!loaded ? "仅浏览图鉴" : !changed ? "已校验 · 点此切换存档"
+                    : dirty() ? session.size() + " 项修改未另存" : "已另存副本");
+        }
+    }
+
+    private boolean dirty() {
+        return session != null && session.size() > 0 && !session.snapshot().equals(saved);
+    }
+
+    private void confirmReplace() {
+        if (busy) return;
+        hideKeyboard();
+        if (dirty()) warn("切换存档", this::chooseSource);
+        else chooseSource();
+    }
+
+    private void warn(String action, Runnable run) {
+        new AlertDialog.Builder(this).setTitle("还有未另存的修改")
+                .setMessage("继续" + action + "会丢失当前修改。")
+                .setPositiveButton("另存副本", (d, i) -> review())
+                .setNegativeButton("取消", null)
+                .setNeutralButton("放弃并" + action, (d, i) -> run.run()).show();
+    }
+
+    private Intent documentIntent(String action) {
+        return new Intent(action).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(DocumentsContract.EXTRA_INITIAL_URI, SAVES);
+    }
+
+    private void chooseSource() {
+        startActivityForResult(documentIntent(Intent.ACTION_OPEN_DOCUMENT), OPEN_SAVE);
     }
 
     private void chooseOutput() {
-        if (editedBalance() == null) {
-            return;
-        }
-        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(amount.getWindowToken(), 0);
-        String baseName = sourceName.replaceFirst("(?i)\\.zip$", "");
-        Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip")
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .putExtra(Intent.EXTRA_TITLE, baseName + "_lapis.zip")
-                .putExtra(DocumentsContract.EXTRA_INITIAL_URI, EXVIUS_SAVES);
-        startActivityForResult(create, CREATE_SAVE);
+        String name = filename.replaceFirst("(?i)\\.zip$", "");
+        startActivityForResult(documentIntent(Intent.ACTION_CREATE_DOCUMENT)
+                .putExtra(Intent.EXTRA_TITLE, name + "_edited.zip"), CREATE_SAVE);
     }
 
-    private void write(Uri uri) {
-        Integer requested = editedBalance();
-        if (requested == null) {
-            message("请输入 0 到 2,147,483,647 之间的整数。", true);
-            return;
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (request == OPEN_SAVE) {
+            if (catalog == null) {
+                deferredInput = uri;
+            } else load(uri, null);
+        } else if (request == CREATE_SAVE) {
+            if (session == null || busy) deferredOutput = uri;
+            else write(uri);
         }
-        SaveArchive selected = archive;
-        setBusy(true);
-        message("正在生成修改后的 ZIP…", false);
+    }
+
+    private Uri deferredInput;
+    private void load(Uri uri, Bundle restore) {
+        setBusy(true, "正在校验存档…");
         files.execute(() -> {
-            try {
-                byte[] bytes = selected.replaceBalance(requested);
-                try (OutputStream output = getContentResolver().openOutputStream(uri, "wt")) {
-                    if (output == null) {
-                        throw new IOException("无法打开所选导出位置");
-                    }
-                    output.write(bytes);
-                }
+            try (InputStream input = getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new IOException("无法打开所选文件");
+                SaveArchive archive = SaveArchive.read(input);
+                EditSession loaded = new EditSession(catalog, archive);
                 String name = filename(uri);
-                runOnUiThread(() -> {
-                    setBusy(false);
-                    message("已导出 " + name + "。回到游戏，选择 Import save 导入。", false);
+                if (restore != null) {
+                    if (!archive.fingerprint.equals(restore.getString("hash"))) {
+                        throw new IOException("原文件已变化，请重新打开");
+                    }
+                    loaded.restore(restore.getString("edits", "{}"));
+                }
+                postIfAlive(() -> {
+                    session = loaded;
+                    filename = name;
+                    source = uri;
+                    if (restore == null) {
+                        saved = "{}";
+                        for (int i = 0; i < 4; i++) {
+                            filters[i] = 0;
+                            positions[i] = 0;
+                            queries[i] = "";
+                        }
+                    } else saved = restore.getString("saved", "{}");
+                    setBusy(false, null);
+                    showTab(tab);
+                    if (deferredOutput != null) {
+                        Uri target = deferredOutput;
+                        deferredOutput = null;
+                        write(target);
+                    }
                 });
-            } catch (IOException | JSONException | SecurityException exception) {
-                reportFileError("无法导出存档", exception);
-            }
+            } catch (Exception e) { failure("无法读取存档", e); }
         });
     }
 
-    private void reportFileError(String action, Exception exception) {
-        String detail = exception instanceof JSONException ? "存档数据格式不符合要求" : exception.getMessage();
-        runOnUiThread(() -> {
-            setBusy(false);
-            message(action + "。 " + (detail == null ? "请重试。" : detail), true);
+    private void write(Uri target) {
+        if (session == null || session.size() == 0 || source == null) return;
+        if (source.equals(target) || (source.getAuthority() != null && source.getAuthority().equals(target.getAuthority())
+                && DocumentsContract.isDocumentUri(this, source) && DocumentsContract.isDocumentUri(this, target)
+                && DocumentsContract.getDocumentId(source).equals(DocumentsContract.getDocumentId(target)))) {
+            toast("请选择新文件，避免覆盖原存档。");
+            return;
+        }
+        setBusy(true, "正在另存…");
+        files.execute(() -> {
+            try {
+                byte[] bytes = session.export();
+                try (OutputStream out = getContentResolver().openOutputStream(target, "wt")) {
+                    if (out == null) throw new IOException("无法写入所选位置");
+                    out.write(bytes);
+                }
+                String name = filename(target);
+                postIfAlive(() -> {
+                    saved = session.snapshot();
+                    setBusy(false, null);
+                    new AlertDialog.Builder(this).setTitle("已另存副本")
+                            .setMessage(name + "\n\n回到游戏的「管理存档」，导入这个 ZIP。建议选择空槽，保留原来的进度。")
+                            .setPositiveButton("完成", null).show();
+                });
+            } catch (Exception e) { failure("无法另存副本", e); }
         });
     }
 
     private String filename(Uri uri) {
-        try (Cursor cursor = getContentResolver().query(uri,
-                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
-                return cursor.getString(0);
-            }
-        }
+        try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME},
+                null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getString(0);
+        } catch (RuntimeException ignored) { /* Some providers don't expose file names. */ }
         return "ExviusSave.zip";
     }
 
-    private Integer editedBalance() {
-        try {
-            int value = Integer.parseInt(amount.getText().toString());
-            return value >= 0 ? value : null;
-        } catch (NumberFormatException exception) {
-            return null;
+    private void failure(String title, Exception error) {
+        postIfAlive(() -> {
+            deferredOutput = null;
+            setBusy(false, null);
+            String detail = error instanceof JSONException ? "存档字段格式不符合要求" : error.getMessage();
+            new AlertDialog.Builder(this).setTitle(title)
+                    .setMessage(detail == null ? "请重新选择游戏导出的存档。" : detail)
+                    .setPositiveButton("知道了", null).show();
+        });
+    }
+
+    private void postIfAlive(Runnable run) {
+        runOnUiThread(() -> { if (!isDestroyed() && !isFinishing()) run.run(); });
+    }
+
+    private void hideKeyboard() {
+        if (search == null) return;
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(search.getWindowToken(), 0);
+        search.clearFocus();
+    }
+
+    private void toast(String text) { Toast.makeText(this, text, Toast.LENGTH_LONG).show(); }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("tab", tab);
+        if (tab > 0) positions[tab] = list.getFirstVisiblePosition();
+        for (int i = 0; i < 4; i++) {
+            out.putString("q" + i, queries[i]);
+            out.putInt("f" + i, filters[i]);
+            out.putInt("p" + i, positions[i]);
+        }
+        if (source != null) {
+            out.putString("source", source.toString());
+            out.putString("hash", session.source.fingerprint);
+            out.putString("edits", session.snapshot());
+            out.putString("saved", saved);
         }
     }
 
-    private void updateExport() {
-        if (export == null) {
-            return;
-        }
-        Integer value = editedBalance();
-        export.setEnabled(!busy && archive != null && value != null && value != archive.balance());
-        if (!busy && archive != null && amount.length() > 0 && value == null) {
-            amount.setError("请输入 0 到 2,147,483,647 之间的整数。");
-        }
+    @Override public void onBackPressed() {
+        if (busy) toast("请稍候…");
+        else if (tab > 0 && search.length() > 0) search.setText("");
+        else if (dirty()) warn("退出", this::finish);
+        else finish();
     }
 
-    private void setBusy(boolean value) {
-        busy = value;
-        choose.setEnabled(!value);
-        amount.setEnabled(!value);
-        updateExport();
-    }
-
-    private void message(String value, boolean isError) {
-        status.setTextColor(isError ? error : muted);
-        status.setText(value);
-    }
-
-    private TextView label(String value, int size, int color, boolean bold) {
-        TextView label = new TextView(this);
-        label.setText(value);
-        label.setTextSize(size);
-        label.setTextColor(color);
-        if (bold) {
-            label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        }
-        label.setLineSpacing(dp(2), 1f);
-        return label;
-    }
-
-    private Button button(String title, boolean primary) {
-        Button button = new Button(this);
-        button.setText(title);
-        button.setAllCaps(false);
-        button.setTextSize(15);
-        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        button.setMinHeight(dp(50));
-        button.setPadding(dp(14), dp(8), dp(14), dp(8));
-        button.setStateListAnimator(null);
-
-        int[][] states = {{-android.R.attr.state_enabled}, {}};
-        button.setTextColor(new ColorStateList(states, new int[]{muted, primary ? onAccent : accent}));
-        GradientDrawable background = shape(primary ? accent : panel, 12);
-        if (primary) {
-            background.setColor(new ColorStateList(states, new int[]{panel, accent}));
-        }
-        button.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(primary ? 0x33ffffff : 0x260e675e), background, null));
-        return button;
-    }
-
-    private GradientDrawable shape(int color, int radius) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color);
-        drawable.setCornerRadius(dp(radius));
-        return drawable;
-    }
-
-    private void add(LinearLayout parent, View child, int top) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.topMargin = dp(top);
-        parent.addView(child, params);
-    }
-
-    private int dp(int amount) {
-        return Math.round(amount * getResources().getDisplayMetrics().density);
+    @Override protected void onDestroy() {
+        files.shutdown();
+        adapter.close();
+        super.onDestroy();
     }
 }

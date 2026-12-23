@@ -18,16 +18,17 @@ import java.util.zip.ZipOutputStream;
 final class SaveArchive {
     private static final String MANIFEST = "manifest.json";
     private static final String CAMPAIGN = "campaign.json";
-    private static final String FREE_LAPIS = "lapis_free";
     private static final long MAX_EXPANDED_BYTES = 64L * 1024 * 1024;
     private static final int MAX_ENTRIES = 128;
 
     private final Map<String, byte[]> files;
-    private final int balance;
+    final String profile;
+    final String fingerprint;
 
-    private SaveArchive(Map<String, byte[]> files, int balance) {
+    private SaveArchive(Map<String, byte[]> files, String profile) {
         this.files = files;
-        this.balance = balance;
+        this.profile = profile;
+        this.fingerprint = sha256(files.get(CAMPAIGN));
     }
 
     static SaveArchive read(InputStream source) throws IOException, JSONException {
@@ -38,15 +39,19 @@ final class SaveArchive {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
                 String name = entry.getName();
-                if (files.size() >= MAX_ENTRIES || files.containsKey(name)) {
-                    throw new IOException("ZIP 包含过多或重复的条目");
+                if (name.endsWith(".zip") || entry.getSize() > MAX_EXPANDED_BYTES - total) {
+                    throw new IOException("请选择游戏导出的存档 ZIP，请勿选择资源包");
+                }
+                if (entry.isDirectory() || name.startsWith("/") || name.contains("..")
+                        || name.contains("\\") || files.size() >= MAX_ENTRIES || files.containsKey(name)) {
+                    throw new IOException("存档包含无效或重复的文件");
                 }
                 ByteArrayOutputStream contents = new ByteArrayOutputStream();
                 int count;
                 while ((count = zip.read(buffer)) != -1) {
                     total += count;
-                    if (total > MAX_EXPANDED_BYTES) {
-                        throw new IOException("解包后的存档超过 64 MB");
+                    if (total > MAX_EXPANDED_BYTES || (MANIFEST.equals(name) && contents.size() + count > 65536)) {
+                        throw new IOException("文件过大，请选择游戏导出的存档，别选资源包");
                     }
                     contents.write(buffer, 0, count);
                 }
@@ -67,8 +72,9 @@ final class SaveArchive {
             throw new IOException("存档清单缺少 campaign.json 的校验信息");
         }
         for (var names = entries.keys(); names.hasNext(); ) {
-            String name = names.next();
+            String name = (String) names.next();
             if (entries.isNull(name)) {
+                if (files.containsKey(name)) throw new IOException("存档内容与清单不符");
                 continue;
             }
             JSONObject metadata = entries.getJSONObject(name);
@@ -87,24 +93,15 @@ final class SaveArchive {
             campaign.getJSONObject(required);
         }
         campaign.getJSONArray("roster");
-        Object amount = campaign.getJSONObject("currencies").get(FREE_LAPIS);
-        if (!(amount instanceof Integer || amount instanceof Long)
-                || ((Number) amount).longValue() < 0 || ((Number) amount).longValue() > Integer.MAX_VALUE) {
-            throw new IOException("免费 Lapis 金额超出支持范围");
-        }
-        return new SaveArchive(files, ((Number) amount).intValue());
+        return new SaveArchive(files, manifest.optString("profile_name", ""));
     }
 
-    int balance() {
-        return balance;
+    JSONObject campaign() throws JSONException {
+        // Always start from unmodified bytes, including after an undo or a failed export.
+        return parse(files.get(CAMPAIGN));
     }
 
-    byte[] replaceBalance(int amount) throws IOException, JSONException {
-        if (amount < 0) {
-            throw new IllegalArgumentException("金额必须大于或等于 0");
-        }
-        JSONObject campaign = parse(files.get(CAMPAIGN));
-        campaign.getJSONObject("currencies").put(FREE_LAPIS, amount);
+    byte[] encodeCopy(JSONObject campaign) throws IOException, JSONException {
         byte[] campaignBytes = encode(campaign);
         JSONObject manifest = parse(files.get(MANIFEST));
         JSONObject entry = manifest.getJSONObject("entries").getJSONObject(CAMPAIGN);
@@ -114,6 +111,13 @@ final class SaveArchive {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(output)) {
             byte[] manifestBytes = encode(manifest);
+            long size = campaignBytes.length + manifestBytes.length;
+            for (var file : files.entrySet()) {
+                if (!MANIFEST.equals(file.getKey()) && !CAMPAIGN.equals(file.getKey())) size += file.getValue().length;
+            }
+            if (size > MAX_EXPANDED_BYTES || manifestBytes.length > 65536) {
+                throw new IOException("修改后的存档过大");
+            }
             for (Map.Entry<String, byte[]> file : files.entrySet()) {
                 String name = file.getKey();
                 byte[] contents = file.getValue();
@@ -135,7 +139,7 @@ final class SaveArchive {
     }
 
     private static byte[] encode(JSONObject object) throws JSONException {
-        return object.toString(0).getBytes(StandardCharsets.UTF_8);
+        return object.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     private static String sha256(byte[] contents) {

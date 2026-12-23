@@ -1,41 +1,58 @@
-# Lapis 存档编辑器
+# FFBE 存档编辑器
 
-给 FFBE Offline 的独立 Android 存档工具。第一版支持 0.1.93 导出的
-`exvius-save-1` ZIP，只编辑免费 Lapis。通过 Android 系统文件选择器读取
-和另存 ZIP，离线运行。
+独立的 Android 离线工具，支持 Android 11 及以上。读取 FFBE Offline 游戏菜单导出的 `exvius-save-1` 存档 ZIP，不访问游戏私有目录，无需网络或 Root。0.2.0 的物品、装备和经验数据基于 r54。
 
-## 使用
+## 在手机上使用
 
-1. 在游戏首页右上角打开菜单，进入 **Manage saves → Export save**，
-   选择要导出的存档。默认保存到 `Download/Exvius Saves/`。
-2. 打开 **Lapis 存档编辑器**，选择导出的 ZIP，填写新的免费 Lapis，另存
-   为 `*_lapis.zip`。游戏顶部显示免费和付费 Lapis 的合计。
-3. 回到 **Manage saves → Import save**，选择新 ZIP。首次验证时选择
-   **New profile** 导入到空槽；游戏会重启并进入新槽。
+1. 在游戏菜单进入「管理存档」（Manage saves），点「导出存档」（Export save）。常见目录为 `Download/Exvius Saves/`。保留原 ZIP。
+2. 在修改器点左上角「打开存档」，选择刚导出的 ZIP。不要选游戏资源包。尚未打开文件时可以浏览图鉴。
+3. 在底部切换页签。用中文、英文或编号搜索，点条目输入目标值。点「原值」再应用可撤销单项。粉色表示相对原存档有改动。
+4. 点右上角「另存」核对清单。点条目可再次编辑，点右侧箭头可撤销该项。确认后选择新文件位置，默认名为 `原文件名_edited.zip`。
+5. 回到游戏，选「导入存档」（Import save）。首次使用建议导入空槽（New profile），确认进度后再决定是否保留旧槽。
 
-## 在 Mac 或 Windows 构建
+「应用修改」只更新本次编辑，不会直接改变运行中的游戏。另存副本后仍以原 ZIP 为基准；要在副本上继续操作，可从左上角打开副本。
 
-安装 Python 3.10+、JDK 21 以及 Android SDK 的 Platform-Tools、
-`platforms;android-36` 和 `build-tools;35.0.0`。Mac 默认在
-`~/Library/Android/sdk` 下查找 SDK，Windows 默认使用
-`%LOCALAPPDATA%\Android\Sdk` 的标准位置。其他安装路径可用
-`ANDROID_HOME` 指定。JDK 可由 `JAVA_HOME` 或 `PATH` 提供。
+## 编辑范围
 
-Mac 运行 `python3 build.py`，Windows 运行 `py -3 build.py`。构建脚本
-会验证 APK 签名。实机安装用 `adb install -r build/lapis-editor-debug.apk`。
-两台电脑需要用同一调试签名密钥才能交替覆盖安装在同一台手机上，签名密钥
-留在各自本机。也可以用一台电脑统一出装机包。
+| 页签 | 支持的操作 |
+| --- | --- |
+| 账户信息 | 编辑免费宝石、金币，付费宝石只读。 |
+| 物品修改 | 按类型和编号修改普通道具、素材、重要物品、召唤券和能力道具。未持有时可从「全部」找到，设为正数即可添加。 |
+| 装备 | 修改装备总量，包括已穿戴的份数。正常与转换形态按同一兵员的较大占用量计算，不同兵员的占用量相加。 |
+| 兵员 | 逐个修改已拥有兵员的等级。根据对应经验表同步累计经验，本级经验归零。保留同名的其他兵员、装备、觉醒和极限技等级。 |
 
-## 配套仓库
+编辑器会保护已携带道具和已装备能力的最低数量。等级上限取自该形态主表，超出其范围的已有兵员仅显示。未收录的物品数据会随原档保留。未提供新增兵员、改 EX 觉醒、剧情开关或幻兵卡实例的功能。编辑上限按 r54 数据设置，不代表游戏会允许所有道具组合。
 
-主目录可用 Mac 的 `~/Developer/ffbe` 与 Windows 的
-`$HOME\Developer\ffbe`。工作目录下各仓库平级，彼此独立。
+## 本地构建
 
-| 目录 | 仓库 | 用途 |
-| --- | --- | --- |
-| `ffbe-save-editor` | iitzFranda/ffbe-save-editor | 私有开发和 GitHub 同步 |
-| `ffbe-offline` | iitzFranda/ffbe-offline | 游戏版本资料，0.1.93 测试基线 |
-| `FFBE_localization` | S0524/FFBE_localization | 公开的本地化工具与存档格式参考 |
+在本仓库根目录执行。使用 Python 3.10 以上版本、JDK 21 以上版本、Android SDK（任一 API 33–36，Build Tools 36.0.0 或 35.0.0）。设置 `JAVA_HOME`、`ANDROID_HOME` 或使用系统默认路径。
 
-实机样本、截图和临时验证文件放在 `local/`，APK 放在 `build/`。克隆
-修改器仓库即可构建，其他两个仓库只供参考。
+首次生成目录时，准备同级的 `FFBE_localization/scripts` 及其 Python 依赖、Pillow（含 WebP）、r54 完整资源包和该轮汉化结果。相对路径以三个仓库的共同父目录为准。
+
+- `local-assets/offline/r54/phone/Exvius-r54-full.zip`
+- `local-assets/offline/r54/development/zh-units/out/mst-text.json`
+- `local-assets/offline/r54/development/zh-units/verified-inputs/mst_text.bin`
+
+可用 `prepare_catalog.py --bundle ... --data ... --scripts ...` 指定其他位置。`--data` 对应 `zh-units`。工具仅打包目录、经验表及小图标，无法匹配的图片显示分类标记。若另一台开发机已有本机生成的 `build/r54-catalog.zip`，直接复制到相同位置即可跳过生成步骤，不用转移整个资源包。
+
+在 Windows PowerShell 中执行
+
+```powershell
+python prepare_catalog.py
+python build.py
+```
+
+在 macOS 终端中执行
+
+```sh
+python3 prepare_catalog.py
+python3 build.py
+```
+
+输出为 `build/lapis-editor-v0.2.0.apk`。默认构建使用 Android 调试签名。要覆盖已有安装，必须使用与旧修改器相同的签名。可通过本机进程环境提供 `LAPIS_EDITOR_KEYSTORE`、`LAPIS_EDITOR_PASSWORD`，多别名密钥库还需要 `LAPIS_EDITOR_ALIAS`。使用修改器独立密钥，勿混用游戏密钥。密钥、游戏素材、生成目录、APK 和存档都不纳入 Git。
+
+## 测试
+
+生成目录后，在 Windows PowerShell 执行 `python tests/roundtrip.py` 或在 macOS 执行 `python3 tests/roundtrip.py`。JDK 的 `java` 与 `javac` 需在 PATH 中。设置 `ANDROID_JSON_JAR` 指向 Android 兼容的 org.json 实现，缺省使用本机旧版测试环境 `build/release-010/android-json.jar`。
+
+测试在 `build/check-020/` 自行生成合成 ZIP，覆盖空背包添加、数量上下限、转换形态占用、同名兵员、经验同步、撤销、重新打开、损坏文件及清单校验。合成文件仅供测试编辑器，请勿当作可玩存档。

@@ -1,9 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.fangda.lapiseditor" android:versionCode="1" android:versionName="0.1.0">
+    package="dev.fangda.lapiseditor" android:versionCode="2" android:versionName="0.2.0">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />
-    <application android:label="Lapis 存档编辑器"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:allowBackup="false" android:icon="@android:drawable/ic_menu_edit">
+    <application android:label="FFBE 存档编辑器"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:allowBackup="false" android:enableOnBackInvokedCallback="false"
+        android:icon="@drawable/editor">
         <activity android:name=".EditorActivity" android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
