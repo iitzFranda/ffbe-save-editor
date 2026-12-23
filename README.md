@@ -1,14 +1,14 @@
 # FFBE 存档编辑器
 
-**[下载存档编辑器 v0.2.0（Android APK，约 19.6 MiB）](https://github.com/iitzFranda/ffbe-save-editor/releases/download/v0.2.0/lapis-editor-v0.2.0.apk)** · [更新说明与 SHA-256 校验值](https://github.com/iitzFranda/ffbe-save-editor/releases/tag/v0.2.0)
+**[下载存档编辑器 v0.3.0（Android APK，约 19.6 MiB）](https://github.com/iitzFranda/ffbe-save-editor/releases/download/v0.3.0/lapis-editor-v0.3.0.apk)** · [更新说明与 SHA-256 校验值](https://github.com/iitzFranda/ffbe-save-editor/releases/tag/v0.3.0)
 
-已安装本仓库 v0.1.0 的用户可直接覆盖升级修改器，无需重装游戏或重新导入游戏资源。请保留原始存档，首次使用建议将修改后的副本导入空槽。
+**[下载配套游戏简中独立版 9147（约 156 MiB）](https://github.com/iitzFranda/ffbe-offline/releases/download/v0.2.11-zh-cn.3/exvius-offline-v0.2.11-zh-cn.3.apk)** · [游戏版本说明](https://github.com/iitzFranda/ffbe-offline/releases/tag/v0.2.11-zh-cn.3)
 
-独立的 Android 离线工具，支持 Android 11 及以上。读取 FFBE Offline 游戏菜单导出的 `exvius-save-1` 存档 ZIP，不访问游戏私有目录，无需网络或 Root。0.2.0 的物品、装备和经验数据基于 r54。
+支持 Android 11 及以上。可直接修改当前游戏存档，也可编辑游戏导出的 `exvius-save-1` 存档 ZIP。物品、装备和经验数据基于 r54，无需联网或 Root。
 
-## 直连游戏（开发版 0.3.0）
+## 直连游戏
 
-直连需要修改器 0.3.0 和简中独立版游戏 9147 或兼容的后续版本，安装在同一台设备的同一 Android 用户下。上方 0.2.0 下载链接对应文件版。两个应用分别沿用各自原有签名，可覆盖升级。已有 r54 的游戏无需重装资源。
+直连需要修改器 **0.3.0** 和简中独立版游戏 **9147** 或兼容的后续版本，安装在同一台设备的同一 Android 用户下。两个应用分别沿用各自原有签名，可从修改器 0.2.0 和游戏 9146 直接覆盖升级。请勿卸载或清除数据。已能正常进入游戏的 r54 玩家无需重新导入资源。
 
 1. 结束战斗、抽卡或存档管理，回到游戏主页，等保存完成。直接切到修改器，点「连接游戏」。
 2. 核对存档槽、角色名和余额。点条目调整数量或等级，再点「加入修改」。可连续编辑多项。
