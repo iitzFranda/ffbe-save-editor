@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.fangda.lapiseditor" android:versionCode="2" android:versionName="0.2.0">
+    package="dev.fangda.lapiseditor" android:versionCode="3" android:versionName="0.3.0">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />
+    <queries>
+        <package android:name="com.exvius.offline.zhcn" />
+    </queries>
     <application android:label="FFBE 存档编辑器"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false" android:enableOnBackInvokedCallback="false"

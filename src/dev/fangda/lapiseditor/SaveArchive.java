@@ -31,6 +31,17 @@ final class SaveArchive {
         this.fingerprint = sha256(files.get(CAMPAIGN));
     }
 
+    /** A restricted in-memory view. It contains no file archive or client preferences. */
+    static SaveArchive linked(byte[] preview, String label) throws IOException, JSONException {
+        if (preview.length == 0 || preview.length > MAX_EXPANDED_BYTES) throw new IOException("游戏数据大小异常");
+        JSONObject data = parse(preview);
+        for (String field : new String[]{"identity", "rank", "currencies", "inventory"}) data.getJSONObject(field);
+        data.getJSONArray("roster");
+        Map<String, byte[]> fields = new LinkedHashMap<>();
+        fields.put(CAMPAIGN, preview.clone());
+        return new SaveArchive(fields, label);
+    }
+
     static SaveArchive read(InputStream source) throws IOException, JSONException {
         Map<String, byte[]> files = new LinkedHashMap<>();
         long total = 0;
@@ -102,6 +113,7 @@ final class SaveArchive {
     }
 
     byte[] encodeCopy(JSONObject campaign) throws IOException, JSONException {
+        if (!files.containsKey(MANIFEST)) throw new IOException("直连数据只能写回当前游戏");
         byte[] campaignBytes = encode(campaign);
         JSONObject manifest = parse(files.get(MANIFEST));
         JSONObject entry = manifest.getJSONObject("entries").getJSONObject(CAMPAIGN);

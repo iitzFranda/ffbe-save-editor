@@ -53,6 +53,9 @@ public final class EditorActivity extends Activity {
     private Ui ui;
     private Catalog catalog;
     private EditSession session;
+    private GameLink link;
+    private boolean needsRead;
+    private AlertDialog editPanel;
     private InventoryAdapter adapter;
     private Uri source, deferredOutput;
     private String filename = "", saved = "{}";
@@ -117,6 +120,8 @@ public final class EditorActivity extends Activity {
                         load(chosen, null);
                     } else if (state != null && state.containsKey("source")) {
                         load(Uri.parse(state.getString("source")), state);
+                    } else if (state != null && state.containsKey("gameToken")) {
+                        connect(state);
                     }
                 });
             } catch (Exception error) { failure("无法读取本地图鉴", error); }
@@ -157,7 +162,10 @@ public final class EditorActivity extends Activity {
         ui.space(save, 6);
         saveLabel = ui.line("另存副本", 14, DIM, true);
         ui.put(save, saveLabel, -2, -2);
-        save.setOnClickListener(v -> review());
+        save.setOnClickListener(v -> {
+            if (session.source == null || (link != null && session.size() == 0)) connect(null);
+            else review();
+        });
     }
 
     private void buildList(LinearLayout root) {
@@ -355,17 +363,19 @@ public final class EditorActivity extends Activity {
     private void buildAccount() {
         account.removeAllViews();
         boolean loaded = session.source != null;
-        String player = !loaded ? "从游戏导出存档" : !session.player.isEmpty() ? session.player
+        String player = !loaded ? "连接当前存档" : !session.player.isEmpty() ? session.player
                 : session.source.profile.isEmpty() ? "当前存档" : session.source.profile;
         ui.put(account, ui.line(player, 24, INK, true), -1, -2);
         ui.space(account, 8);
         String sub = loaded ? (session.rank == 0 ? "" : "等级 " + session.rank + "   ·   ")
                 + "兵员 " + session.units.size() + "   ·   " + filename
-                : "在游戏菜单中选择「管理存档」→「导出存档」，再打开导出的 ZIP。";
+                : "游戏停在主页，切到修改器，点「连接游戏」即可读取当前存档。也可以打开以前导出的文件。";
         ui.put(account, ui.text(sub, 14, DIM, false), -1, -2);
         ui.space(account, 20);
         if (!loaded) {
-            ui.put(account, ui.button("打开存档 ZIP", BG, PINK, this::confirmReplace), -1, 48);
+            ui.put(account, ui.button("连接游戏", BG, MINT, () -> connect(null)), -1, 48);
+            ui.space(account, 8);
+            ui.put(account, ui.button("打开存档文件", INK, PANEL, this::confirmReplace), -1, 48);
             ui.space(account, 22);
         }
         currency(EditSession.LAPIS, BLUE);
@@ -381,8 +391,17 @@ public final class EditorActivity extends Activity {
                 ui.put(account, ui.button("撤销全部修改", DIM, PANEL, this::reset), -1, 48);
             }
         }
+        if (link != null && session.size() == 0) {
+            if (link.undo) {
+                ui.put(account, ui.button("撤回上次写入", GOLD, PANEL, this::undoWrite), -1, 48);
+                ui.space(account, 8);
+            }
+            ui.put(account, ui.button("返回游戏", MINT, PANEL, this::returnToGame), -1, 48);
+        }
         ui.space(account, 20);
-        ui.put(account, ui.text("修改仅保留在编辑器中。另存副本后，回游戏导入新文件。原存档保持不变。",
+        if (loaded) ui.put(account, ui.text(link == null
+                ? "当前为文件模式。另存副本后回游戏导入，原文件保持不变。"
+                : "当前为游戏直连。核对后写入当前槽，返回游戏时重新载入。游戏进度变化前，可撤回最近一次写入。",
                 13, DIM, false), -1, -2);
     }
 
@@ -429,6 +448,8 @@ public final class EditorActivity extends Activity {
         }
         ui.space(box, 16);
         AlertDialog dialog = panel(box);
+        editPanel = dialog;
+        dialog.setOnDismissListener(ignored -> { if (editPanel == dialog) editPanel = null; });
         if (!row.editable) {
             ui.put(box, ui.text(session.source == null ? "图鉴预览，打开存档后才能修改。"
                     : "当前记录没有可安全调整的范围，仅供查看。", 14, DIM, false), -1, -2);
@@ -485,6 +506,10 @@ public final class EditorActivity extends Activity {
         ui.put(box, error, -1, -2);
         Runnable apply = () -> {
             try {
+                if (link != null && session.size() >= 1024 && !session.changed(row)) {
+                    error.setText("请先写入当前 １０２４ 项，再继续编辑。");
+                    return;
+                }
                 session.set(row, input(number));
                 dialog.dismiss();
                 updateHeader();
@@ -501,7 +526,7 @@ public final class EditorActivity extends Activity {
         LinearLayout actions = ui.box(false);
         ui.flex(actions, ui.button("取消", DIM, BORDER, dialog::dismiss));
         ui.space(actions, 10);
-        ui.flex(actions, ui.button("应用修改", BG, PINK, apply));
+        ui.flex(actions, ui.button(link == null ? "应用修改" : "加入修改", BG, PINK, apply));
         ui.put(box, actions, -1, 48);
         dialog.show();
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -535,7 +560,7 @@ public final class EditorActivity extends Activity {
         ui.pad(body, 18, 16);
         AlertDialog dialog = new AlertDialog.Builder(this).setView(body).create();
         dialog.getWindow().setBackgroundDrawable(ui.shape(PANEL, 22, BORDER));
-        TextView heading = ui.line("核对修改  ·  " + rows.size(), 20, INK, true);
+        TextView heading = ui.line("核对修改  ·  " + GameLink.full(rows.size()), 20, INK, true);
         ui.put(body, heading, -1, -2);
         ui.space(body, 5);
         ui.put(body, ui.line("点条目重新编辑，点右侧箭头撤销", 13, DIM, false), -1, -2);
@@ -570,7 +595,7 @@ public final class EditorActivity extends Activity {
                     refresh(false);
                     if (rows.isEmpty()) dialog.dismiss();
                     else {
-                        heading.setText("核对修改  ·  " + rows.size());
+                        heading.setText("核对修改  ·  " + GameLink.full(rows.size()));
                         notifyDataSetChanged();
                     }
                 });
@@ -580,17 +605,26 @@ public final class EditorActivity extends Activity {
         });
         body.addView(changes, new LinearLayout.LayoutParams(-1, -2, 1));
         ui.space(body, 12);
+        if (link != null) {
+            ui.put(body, ui.text("写入 " + link.label + "。请确认游戏已停在主页。写入会关闭后台游戏，返回时重新载入，未保存的操作会丢失。",
+                    13, GOLD, false), -1, -2);
+            ui.space(body, 12);
+        }
         LinearLayout actions = ui.box(false);
         ui.flex(actions, ui.button("返回", INK, BORDER, dialog::dismiss));
         ui.space(actions, 10);
-        ui.flex(actions, ui.button("另存副本", BG, PINK, () -> { dialog.dismiss(); chooseOutput(); }));
+        ui.flex(actions, ui.button(link == null ? "另存副本" : "写入游戏", BG, PINK, () -> {
+            dialog.dismiss();
+            if (link == null) chooseOutput(); else submit(false);
+        }));
         ui.put(body, actions, -1, 48);
         dialog.show();
     }
 
     private void reset() {
         if (busy) return;
-        new AlertDialog.Builder(this).setMessage("撤销本次全部修改？已另存的文件不受影响。")
+        new AlertDialog.Builder(this).setMessage(link == null ? "撤销本次全部修改？已另存的文件不受影响。"
+                        : "撤销本次还未写入的全部修改？")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("全部撤销", (d, index) -> {
                     session.clear();
@@ -602,10 +636,11 @@ public final class EditorActivity extends Activity {
 
     private void help() {
         new AlertDialog.Builder(this).setTitle("使用存档编辑器")
-                .setMessage("１　在游戏菜单中进入「管理存档」，导出存档 ZIP。\n\n"
-                        + "２　点左上角打开存档。搜索中文、英文或编号，点一行改数量或等级。点「原值」可撤销单项修改。\n\n"
-                        + "３　点右上角核对修改并另存副本。在游戏中导入新 ZIP，建议先选空槽验证。\n\n"
-                        + "目录基于 r54。无需打开游戏资源包，也不需要解压。")
+                .setMessage("游戏直连\n１　简中独立版停在主页，切到修改器，点「连接游戏」。\n"
+                        + "２　点条目，输入数量或等级，点「加入修改」。\n"
+                        + "３　点右上角「写入」，核对当前存档后点「写入游戏」。返回时游戏会重新载入。"
+                        + "进度未变时，可在「账户信息」撤回上次写入。\n\n"
+                        + "文件模式\n点左上角打开游戏导出的存档文件。修改后另存副本，在游戏内手动导入。两种模式相互独立。")
                 .setPositiveButton("知道了", null).show();
     }
 
@@ -617,21 +652,29 @@ public final class EditorActivity extends Activity {
 
     private void updateHeader() {
         boolean active = !busy && session != null;
-        boolean loaded = active && source != null;
+        boolean loaded = session != null && session.source != null;
         boolean changed = loaded && session.size() > 0;
         open.setEnabled(active);
         search.setEnabled(active);
-        save.setEnabled(changed);
-        saveLabel.setText(changed ? "另存 · " + session.size() : "另存副本");
-        saveLabel.setTextColor(changed ? BG : DIM);
+        boolean connect = !loaded || (link != null && !changed);
+        String action = !loaded ? "连接游戏" : link != null ? changed
+                ? "写入 · " + GameLink.full(session.size()) : "重新读取"
+                : changed ? "另存 · " + GameLink.full(session.size()) : "另存副本";
+        save.setEnabled(active && (changed || connect));
+        saveLabel.setText(action);
+        saveLabel.setTextColor(changed || connect ? BG : DIM);
+        saveIcon.setVisibility(connect ? View.GONE : View.VISIBLE);
         saveIcon.tint(changed ? BG : DIM);
-        save.setContentDescription(changed ? "另存副本，" + session.size() + " 项修改" : "另存副本");
-        ui.surface(save, changed ? PINK : PANEL, 12, 0);
+        save.setContentDescription(action);
+        ui.surface(save, changed ? PINK : connect ? MINT : PANEL, 12, 0);
         if (!busy) {
             fileTitle.setText(loaded ? filename : "打开存档");
-            status.setTextColor(changed ? (dirty() ? PINK : MINT) : DIM);
-            status.setText(!loaded ? "仅浏览图鉴" : !changed ? "已校验 · 点此切换存档"
-                    : dirty() ? session.size() + " 项修改未另存" : "已另存副本");
+            open.setContentDescription(link == null ? "打开存档" : "直连选项");
+            status.setTextColor(changed ? (dirty() ? PINK : MINT) : link != null ? MINT : DIM);
+            status.setText(!loaded ? "本地文件 · 图鉴预览" : link != null
+                    ? changed ? "游戏直连 · 待写入" : "游戏直连 · 更多操作"
+                    : !changed ? "已校验 · 点此切换存档"
+                    : dirty() ? GameLink.full(session.size()) + " 项修改未另存" : "已另存副本");
         }
     }
 
@@ -642,16 +685,127 @@ public final class EditorActivity extends Activity {
     private void confirmReplace() {
         if (busy) return;
         hideKeyboard();
-        if (dirty()) warn("切换存档", this::chooseSource);
-        else chooseSource();
+        if (session.source == null) { chooseSource(); return; }
+        boolean direct = link != null;
+        new AlertDialog.Builder(this).setTitle(direct ? "直连选项" : "切换存档")
+                .setItems(new String[]{direct ? "重新读取游戏" : "连接游戏", "打开存档文件"}, (d, i) -> {
+                    Runnable run = i == 0 ? () -> connect(null) : this::chooseSource;
+                    if (dirty()) warn("切换存档", run); else run.run();
+                }).setNegativeButton("取消", null).show();
     }
 
     private void warn(String action, Runnable run) {
-        new AlertDialog.Builder(this).setTitle("还有未另存的修改")
+        new AlertDialog.Builder(this).setTitle(link == null ? "还有未另存的修改" : "还有未写入的修改")
                 .setMessage("继续" + action + "会丢失当前修改。")
-                .setPositiveButton("另存副本", (d, i) -> review())
+                .setPositiveButton(link == null ? "另存副本" : "核对修改", (d, i) -> review())
                 .setNegativeButton("取消", null)
                 .setNeutralButton("放弃并" + action, (d, i) -> run.run()).show();
+    }
+
+    private void display(GameLink current, boolean keepPosition) {
+        if (keepPosition && tab > 0) positions[tab] = list.getFirstVisiblePosition();
+        link = current;
+        session = current.session;
+        filename = current.label;
+        source = null;
+        deferredOutput = null;
+        saved = "{}";
+        needsRead = false;
+        if (!keepPosition) {
+            tab = 0;
+            for (int i = 0; i < 4; i++) {
+                filters[i] = 0;
+                positions[i] = 0;
+                queries[i] = "";
+            }
+        }
+        setBusy(false, null);
+        showTab(tab);
+    }
+
+    private void connect(Bundle state) {
+        if (busy || catalog == null) return;
+        hideKeyboard();
+        setBusy(true, "正在读取当前存档…");
+        files.execute(() -> {
+            try {
+                GameLink current = GameLink.read(this, catalog);
+                boolean matching = state != null && current.token.equals(state.getString("gameToken"));
+                if (matching) current.session.restore(state.getString("edits", "{}"));
+                postIfAlive(() -> {
+                    display(current, matching || link != null);
+                    if (state != null && !matching && !"{}".equals(state.getString("edits", "{}")))
+                        toast("游戏进度已变化，已读取最新存档，未应用旧修改。");
+                });
+            } catch (Exception error) { failure("无法连接游戏", error); }
+        });
+    }
+
+    private void undoWrite() {
+        if (busy || link == null || !link.undo || session.size() != 0) return;
+        new AlertDialog.Builder(this).setTitle("撤回上次写入")
+                .setMessage("将" + link.label + "恢复到上次写入前。若游戏进度已经改变，将取消撤回。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确认撤回", (d, i) -> submit(true)).show();
+    }
+
+    private void submit(boolean undo) {
+        if (busy || link == null) return;
+        final GameLink previous = link;
+        setBusy(true, undo ? "正在撤回…" : "正在写入游戏…");
+        files.execute(() -> {
+            try {
+                String token = previous.submit(this, undo);
+                GameLink current = null;
+                EditSession empty = null;
+                try { current = GameLink.read(this, catalog); }
+                catch (Exception readError) { empty = new EditSession(catalog, null); }
+                GameLink verified = current;
+                EditSession preview = empty;
+                postIfAlive(() -> {
+                    if (verified != null) display(verified, true);
+                    else {
+                        // A confirmed write must not be submitted twice or display stale balances.
+                        link = null;
+                        session = preview;
+                        filename = "";
+                        saved = "{}";
+                        setBusy(false, null);
+                        showTab(0);
+                    }
+                    boolean checked = verified != null && token.equals(verified.token);
+                    new AlertDialog.Builder(this)
+                            .setTitle(undo ? "已撤回上次写入" : "已写入游戏")
+                            .setMessage(checked ? previous.label + " 已重新读取。返回游戏后会自动载入存档，无需导入文件。"
+                                    : "游戏已确认写入，但存档尚未核对。请重新读取后再修改。")
+                            .setPositiveButton("返回游戏", (d, i) -> returnToGame())
+                            .setNegativeButton(checked ? "继续修改" : "重新读取", (d, i) -> {
+                                if (!checked) connect(null);
+                            }).show();
+                });
+            } catch (Exception error) { failure(undo ? "未能撤回" : "未能写入游戏", error); }
+        });
+    }
+
+    private void returnToGame() {
+        if (busy || dirty()) return;
+        try {
+            startActivity(GameLink.launch(this));
+            needsRead = true;
+        } catch (Exception error) { failure("请手动打开游戏", error); }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (needsRead && link != null && !busy && !dirty()) {
+            needsRead = false;
+            connect(null);
+        }
+    }
+
+    @Override protected void onStop() {
+        if (link != null && !busy && !dirty() && editPanel == null) needsRead = true;
+        super.onStop();
     }
 
     private Intent documentIntent(String action) {
@@ -700,6 +854,7 @@ public final class EditorActivity extends Activity {
                 }
                 postIfAlive(() -> {
                     session = loaded;
+                    link = null;
                     filename = name;
                     source = uri;
                     if (restore == null) {
@@ -763,9 +918,13 @@ public final class EditorActivity extends Activity {
             deferredOutput = null;
             setBusy(false, null);
             String detail = error instanceof JSONException ? "存档字段格式不符合要求" : error.getMessage();
-            new AlertDialog.Builder(this).setTitle(title)
-                    .setMessage(detail == null ? "请重新选择游戏导出的存档。" : detail)
-                    .setPositiveButton("知道了", null).show();
+            AlertDialog.Builder notice = new AlertDialog.Builder(this).setTitle(title)
+                    .setMessage(detail == null ? "请重新读取当前存档。" : detail);
+            if (error instanceof GameLink.Conflict) {
+                notice.setNegativeButton("保留修改", null)
+                        .setPositiveButton("重新读取", (d, i) -> connect(null));
+            } else notice.setPositiveButton("知道了", null);
+            notice.show();
         });
     }
 
@@ -795,6 +954,9 @@ public final class EditorActivity extends Activity {
             out.putString("hash", session.source.fingerprint);
             out.putString("edits", session.snapshot());
             out.putString("saved", saved);
+        } else if (link != null) {
+            out.putString("gameToken", link.token);
+            if (session.size() <= 1024) out.putString("edits", session.snapshot());
         }
     }
 

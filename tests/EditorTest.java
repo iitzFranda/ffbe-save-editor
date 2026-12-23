@@ -82,6 +82,18 @@ public final class EditorTest {
         s.set(s.all.get("10/10001"), 3);
         assert s.size() == 9;
         assert s.value(s.all.get("10/10004")) == 2;
+        var projection = original.campaign();
+        for (String key : new String[]{"version", "meta", "party", "progress"}) projection.remove(key);
+        var linked = new EditSession(c, SaveArchive.linked(
+                projection.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8), "当前存档"));
+        linked.restore(s.snapshot());
+        assert linked.size() == s.size();
+        for (EditSession.Row r : s.edited()) assert linked.value(linked.all.get(r.key)) == s.value(r);
+        try {
+            linked.export();
+            throw new AssertionError("A partial game view was exported as a full ZIP");
+        } catch (IOException expected) { }
+        Files.writeString(Path.of("changes.json"), linked.snapshot());
         EditSession replay = new EditSession(c, original);
         replay.restore(s.snapshot());
         assert replay.size() == 9;
