@@ -1,5 +1,9 @@
 # FFBE 存档编辑器
 
+**[下载存档编辑器 v0.2.0（Android APK，约 19.6 MiB）](https://github.com/iitzFranda/ffbe-save-editor/releases/download/v0.2.0/lapis-editor-v0.2.0.apk)** · [更新说明与 SHA-256 校验值](https://github.com/iitzFranda/ffbe-save-editor/releases/tag/v0.2.0)
+
+已安装本仓库 v0.1.0 的用户可直接覆盖升级修改器，无需重装游戏或重新导入游戏资源。请保留原始存档，首次使用建议将修改后的副本导入空槽。
+
 独立的 Android 离线工具，支持 Android 11 及以上。读取 FFBE Offline 游戏菜单导出的 `exvius-save-1` 存档 ZIP，不访问游戏私有目录，无需网络或 Root。0.2.0 的物品、装备和经验数据基于 r54。
 
 ## 在手机上使用
