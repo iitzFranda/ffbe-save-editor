@@ -31,12 +31,13 @@ final class InventoryAdapter extends BaseAdapter {
         @Override protected int sizeOf(String key, Bitmap image) { return image.getByteCount(); }
     };
     private EditSession session;
+    private String term = "";
 
     InventoryAdapter(Ui ui) { this.ui = ui; }
 
     void filter(EditSession data, int tab, int filter, String query) {
         session = data;
-        String term = Catalog.normalize(query.trim());
+        term = Catalog.normalize(query.trim());
         visible.clear();
         List<EditSession.Row> rows = tab == 1 ? data.items : tab == 2 ? data.equipment : data.units;
         for (EditSession.Row r : rows) {
@@ -47,6 +48,9 @@ final class InventoryAdapter extends BaseAdapter {
                     && !(r.entry.kind == Catalog.UNIT && r.key.substring(3).contains(term))) continue;
             visible.add(r);
         }
+        // Exact matches first, then material families ahead of related maps and other partial hits.
+        if (tab == 1 && filter == 0 && !term.isEmpty() && visible.stream().anyMatch(r -> r.entry.material != null))
+            visible.sort((a, b) -> Integer.compare(a.entry.matchRank(term), b.entry.matchRank(term)));
         notifyDataSetChanged();
     }
 
@@ -110,16 +114,23 @@ final class InventoryAdapter extends BaseAdapter {
             Catalog.Entry e = row.entry;
             boolean changed = session.changed(row);
             boolean unit = e.kind == Catalog.UNIT;
-            title.setText(e.name);
+            Enhancement material = e.material;
+            int variant = material == null ? -1 : material.variant(term);
+            Catalog.Entry display = material == null ? e : material.variants[variant];
+            title.setText(display.name);
             String desc = e.category() + "  ·  " + e.id;
             if (unit && session.source != null) {
                 String id = row.key.substring(3);
                 desc = e.detail + "  ·  " + e.id + "  ·  #" + id.substring(Math.max(0, id.length() - 5));
             }
             if (unit && session.source == null) desc = e.detail + "  ·  " + e.id;
-            meta.setText(desc);
             int val = session.value(row);
             String label = session.source == null ? "—" : ui.number(val);
+            if (material != null) {
+                desc = material.label + "  ·  " + ui.number(material.gains[variant]) + " 点／个";
+                label = session.supportsMaterials ? ui.number(val) + " 点" : "—";
+            }
+            meta.setText(desc);
             if (unit && e.limit > 0) label = session.source == null ? "上限 " + e.limit : label + " / " + e.limit;
             amount.setText(label);
             amount.setTextColor(changed ? PINK : (val == 0 || !row.editable ? DIM : INK));
@@ -127,22 +138,23 @@ final class InventoryAdapter extends BaseAdapter {
             pencil.tint(changed ? PINK : BLUE);
             pencil.setVisibility(row.editable ? VISIBLE : GONE);
             setBackgroundColor(changed ? 0xff271c28 : 0);
-            setContentDescription(e.name + "，" + desc + (session.source == null ? "，查看详情"
-                    : (unit ? "，等级 " : "，数量 ") + label + (changed ? "，已修改" : "")));
+            setContentDescription(display.name + "，" + desc + (session.source == null ? "，查看详情"
+                    : (unit ? "，等级 " : material != null ? "，通用余额 " : "，数量 ") + label
+                    + (changed ? "，已修改" : "")));
             if (request != null) request.cancel(false);
-            bound = e.icon;
+            bound = display.icon;
             fallback.setText(e.category());
-            Bitmap cached = cache.get(e.icon);
+            Bitmap cached = cache.get(display.icon);
             icon.setImageBitmap(cached);
             fallback.setVisibility(cached == null ? VISIBLE : GONE);
-            if (cached == null && !e.icon.isEmpty() && !images.isShutdown()) {
+            if (cached == null && !display.icon.isEmpty() && !images.isShutdown()) {
                 request = images.submit(() -> {
-                    try (InputStream input = getContext().getAssets().open("icons/" + e.icon + ".webp")) {
+                    try (InputStream input = getContext().getAssets().open("icons/" + display.icon + ".webp")) {
                         Bitmap image = BitmapFactory.decodeStream(input);
                         if (image == null) return;
-                        cache.put(e.icon, image);
+                        cache.put(display.icon, image);
                         post(() -> {
-                            if (e.icon.equals(bound)) {
+                            if (display.icon.equals(bound)) {
                                 icon.setImageBitmap(image);
                                 fallback.setVisibility(GONE);
                             }

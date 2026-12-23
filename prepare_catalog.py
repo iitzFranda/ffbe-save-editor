@@ -89,7 +89,11 @@ def generate(args):
                 if kind == 10:
                     cap = int(row["aU3o2D4t"])
                     pattern = row["0W7g6YXS"]
-                    icon = f"unit_icon_{row['woghJa61']}.png"
+                    # Pots, doors and cactuars share a series icon ID, but r54 ships
+                    # distinct thumbnails per grade. Use the actual material's master ID.
+                    material = (ident.startswith("90") and row.get("2odVXyT8") == "1"
+                                and row.get("27GkYdEu") in {"9", "12", "13"})
+                    icon = f"unit_icon_{ident if material else row['woghJa61']}.png"
                     detail = f"{row['9fW0TePj']}★" if row["9fW0TePj"] != "7" or row.get("JPW8Vs40", "0") == "0" else "NV"
                 else:
                     cap = int(row.get("Do3sv8yH" if kind == 23 else "9J6uRe8f") or 0)

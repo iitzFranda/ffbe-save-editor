@@ -10,7 +10,7 @@ from prepare_catalog import CATALOG
 ROOT = Path(__file__).resolve().parent
 HOME = Path.home()
 IS_WINDOWS = os.name == "nt"
-OUTPUT = ROOT / "build" / "lapis-editor-v0.3.0.apk"
+OUTPUT = ROOT / "build" / "lapis-editor-v0.4.0.apk"
 
 
 def run(*command, **kwargs):

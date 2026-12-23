@@ -37,6 +37,7 @@ final class EditSession {
     final SaveArchive source;
     final String player;
     final int rank, paid;
+    final boolean supportsMaterials;
     final List<Row> items = new ArrayList<>(), equipment = new ArrayList<>(), units = new ArrayList<>();
     final Map<String, Row> all = new LinkedHashMap<>();
     private final Map<String, Integer> changes = new LinkedHashMap<>();
@@ -111,6 +112,17 @@ final class EditSession {
                     positions.getOrDefault(key, -1), source != null);
             all.put(key, row);
             (e.kind == EQUIP ? equipment : items).add(row);
+        }
+        // A 9147 projection lacks this capability. Do not mistake an unreadable balance for zero.
+        supportsMaterials = source != null && (!source.isLinked() || data.has("common_points"));
+        JSONObject bank = !supportsMaterials ? new JSONObject()
+                : source.isLinked() ? data.getJSONObject("common_points") : Enhancement.bank(data, false);
+        for (Enhancement material : catalog.enhancements) {
+            Entry entry = new Entry(material);
+            Row row = new Row(entry, material.key(), number(bank, material.token, 0), 0,
+                    entry.limit, -1, supportsMaterials);
+            if (all.put(row.key, row) != null) throw new IOException("强化材料编号重复");
+            items.add(row);
         }
         // Stable order while editing. Only the "held" filter responds to staged quantities.
         if (source != null) {
@@ -201,6 +213,8 @@ final class EditSession {
             int amount = value(row);
             if (e.kind == 0) {
                 data.getJSONObject("currencies").put(row.key, amount);
+            } else if (e.kind == ENHANCEMENT) {
+                e.material.write(data, amount);
             } else if (e.kind == UNIT) {
                 JSONObject unit = data.getJSONArray("roster").getJSONObject(row.index);
                 unit.put("level", amount).put("exp", 0).put("total_exp", e.experience[amount]);

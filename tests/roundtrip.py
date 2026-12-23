@@ -52,8 +52,8 @@ def write(path, data, corrupt=False):
             archive.writestr(zipfile.ZipInfo(k), v, compress_type=zipfile.ZIP_DEFLATED)
 
 
-def check_copy(path, expected):
-    with zipfile.ZipFile(DEMO) as source, zipfile.ZipFile(path) as out:
+def check_copy(path, expected, original=DEMO):
+    with zipfile.ZipFile(original) as source, zipfile.ZipFile(path) as out:
         assert source.namelist() == out.namelist() and out.testzip() is None
         old = json.loads(source.read("manifest.json"))
         new = json.loads(out.read("manifest.json"))
@@ -79,6 +79,10 @@ def main():
     minimal["inventory"] = {}
     minimal["roster"] = []
     write(CHECK / "Empty.zip", minimal)
+    populated = fixture()
+    populated["exvius_unit_points"] = {"banks": {"0": {"jWS57HG3": "321", "extra": 99},
+                                                  "207002407": {"jWS57HG3": 987}}, "other": True}
+    write(CHECK / "PointBanks.zip", populated)
     jar = Path(os.environ.get("ANDROID_JSON_JAR", ROOT / "build/release-010/android-json.jar")).resolve()
     if not jar.is_file():
         sys.exit("Set ANDROID_JSON_JAR to the Android org.json implementation.")
@@ -87,7 +91,7 @@ def main():
     original = DEMO.read_bytes()
     subprocess.run(["javac", "--release", "11", "-encoding", "UTF-8", "-classpath", str(jar),
                     "-d", str(CHECK), *(str(sources / f"{name}.java") for name in
-                    ("Catalog", "EditSession", "SaveArchive")), str(ROOT / "tests/EditorTest.java")], check=True)
+                    ("Catalog", "Enhancement", "EditSession", "SaveArchive")), str(ROOT / "tests/EditorTest.java")], check=True)
     subprocess.run(["java", "-ea", "-cp", os.pathsep.join([str(CHECK), str(jar)]),
                     package + ".EditorTest"], check=True, cwd=CHECK)
     assert original == DEMO.read_bytes()
@@ -102,6 +106,15 @@ def main():
     bag["equipment"].append(dict(item_id=302000100, count=4))
     expected["roster"][0].update(level=3, exp=0, total_exp=58)
     check_copy(OUTPUT, expected)
+    material = fixture()
+    material["exvius_unit_points"] = {"banks": {"0": {
+        "XeRVw3s2": 100000, "jWS57HG3": 200000, "LD4UJaf0": 50, "ui34MYgo": 15,
+        "5sNq90o6": 10, "0xgsDY9E": 10, "VSL4Wj9z": 10, "y7Z5AmhC": 10, "h5s68EtJ": 30,
+        "eu2DXK4I": 10, "8RUQtk4i": 5, "8cj19yhb": 5, "rjK5oB1H": 5, "16NCtrGw": 5}}}
+    check_copy(CHECK / "Materials.zip", material)
+    populated["exvius_unit_points"]["banks"]["0"]["jWS57HG3"] = "0"
+    check_copy(CHECK / "Zeroed.zip", populated, CHECK / "PointBanks.zip")
+    print("All 14 material balances, ZIP/linked mode, other banks and unchanged roster OK.")
     print("Round trip OK. All untouched fields, ZIP members, lengths and hashes match.")
 
 

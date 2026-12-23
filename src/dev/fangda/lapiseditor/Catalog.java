@@ -14,7 +14,9 @@ import java.util.Map;
 /** Only master IDs with both a local definition and a display name can be added. */
 final class Catalog {
     static final int UNIT = 10, ITEM = 20, EQUIP = 21, MATERIA = 22, TICKET = 23;
+    static final int ENHANCEMENT = 100; // Editor filter only. Never serialized as an item_type.
     final Map<String, Entry> entries = new LinkedHashMap<>();
+    final java.util.List<Enhancement> enhancements;
 
     static String key(int kind, String id) { return kind + "/" + id; }
 
@@ -28,9 +30,11 @@ final class Catalog {
         final int kind, limit;
         final String id, name, english, detail, icon, search;
         final int[] experience;
+        final Enhancement material;
 
         Entry(int kind, String id, String name, String english, int limit,
               int[] experience, String detail, String icon) {
+            this.material = null;
             this.kind = kind;
             this.id = id;
             this.name = name;
@@ -42,12 +46,35 @@ final class Catalog {
             search = normalize(id + "\n" + name + "\n" + english);
         }
 
+        Entry(Enhancement material) {
+            this.material = material;
+            Entry representative = material.variants[material.variants.length - 1];
+            kind = ENHANCEMENT;
+            id = representative.id;
+            name = material.label + "点数";
+            english = representative.english;
+            icon = representative.icon;
+            limit = Integer.MAX_VALUE;
+            experience = null;
+            detail = representative.name;
+            search = material.aliases;
+        }
+
+        int matchRank(String term) {
+            if (material != null) {
+                for (Entry source : material.variants) if (source.matchRank(term) == 0) return 0;
+                return 1;
+            }
+            return term.equals(id) || term.equals(normalize(name)) || term.equals(normalize(english)) ? 0 : 2;
+        }
+
         String category() {
             switch (kind) {
                 case UNIT: return "兵员";
                 case EQUIP: return "装备";
                 case MATERIA: return "能力";
                 case TICKET: return "重要";
+                case ENHANCEMENT: return "强化材料";
                 case ITEM: return "道具";
                 default: return "账户";
             }
@@ -85,5 +112,6 @@ final class Catalog {
             }
             if (entries.isEmpty()) throw new IOException("目录为空");
         }
+        enhancements = Enhancement.all(this);
     }
 }

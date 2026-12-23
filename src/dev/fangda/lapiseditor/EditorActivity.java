@@ -318,6 +318,7 @@ public final class EditorActivity extends Activity {
     private void showFilters() {
         chips.removeAllViews();
         addFilter(0, "全部");
+        if (tab == 1) addFilter(Catalog.ENHANCEMENT, "强化材料");
         if (session.source != null && tab != 3) addFilter(1, "已持有");
         if (session.source != null) addFilter(2, "已修改");
         if (tab == 1) {
@@ -354,7 +355,7 @@ public final class EditorActivity extends Activity {
         adapter.filter(session, tab, filters[tab], queries[tab]);
         String prefix = tab == 3 ? "兵员名" : tab == 2 ? "装备名" : "物品名";
         count.setText(prefix + "  ·  " + ui.number(adapter.getCount()));
-        column.setText(tab == 3 ? "等级" : "数量");
+        column.setText(tab == 3 ? "等级" : filters[tab] == Catalog.ENHANCEMENT ? "通用点数" : "数量");
         empty.setText(filters[tab] == 2 && search.length() == 0 ? "此页还没有修改"
                 : search.length() > 0 ? "没有匹配的结果\n试试名称中的一部分或数字编号" : "暂无记录");
         if (toTop) list.setSelection(0);
@@ -428,6 +429,10 @@ public final class EditorActivity extends Activity {
     private void edit(EditSession.Row row) {
         hideKeyboard();
         Catalog.Entry e = row.entry;
+        if (e.material != null) {
+            editMaterial(row);
+            return;
+        }
         boolean money = e.kind == 0, unit = e.kind == Catalog.UNIT;
         LinearLayout box = ui.box(true);
         ui.pad(box, 22, 18);
@@ -506,14 +511,7 @@ public final class EditorActivity extends Activity {
         ui.put(box, error, -1, -2);
         Runnable apply = () -> {
             try {
-                if (link != null && session.size() >= 1024 && !session.changed(row)) {
-                    error.setText("请先写入当前 １０２４ 项，再继续编辑。");
-                    return;
-                }
-                session.set(row, input(number));
-                dialog.dismiss();
-                updateHeader();
-                refresh(false);
+                stage(row, input(number), dialog);
             } catch (IllegalArgumentException ex) {
                 error.setText(ex.getMessage());
             }
@@ -532,6 +530,27 @@ public final class EditorActivity extends Activity {
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         number.requestFocus();
         number.selectAll();
+    }
+
+    private void stage(EditSession.Row row, int value, AlertDialog dialog) {
+        if (link != null && session.size() >= 1024 && !session.changed(row))
+            throw new IllegalArgumentException("请先写入当前 １０２４ 项，再继续编辑。");
+        session.set(row, value);
+        dialog.dismiss();
+        updateHeader();
+        refresh(false);
+    }
+
+    private void editMaterial(EditSession.Row row) {
+        LinearLayout box = ui.box(true);
+        ui.pad(box, 18, 18);
+        AlertDialog dialog = panel(box);
+        editPanel = dialog;
+        dialog.setOnDismissListener(ignored -> { if (editPanel == dialog) editPanel = null; });
+        new MaterialPanel(ui, box, dialog, session, row, queries[1], link != null,
+                value -> stage(row, value, dialog));
+        dialog.show();
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
 
     private void setNumber(EditText number, int value) {
@@ -582,7 +601,8 @@ public final class EditorActivity extends Activity {
                 String extra = unit ? "  #" + row.key.substring(3) : "";
                 ui.put(detail, ui.text(row.entry.name + extra, 15, INK, true), -1, -2);
                 ui.space(detail, 4);
-                String delta = (unit ? "等级  " : "") + ui.number(row.original) + "   →   " + ui.number(session.value(row));
+                String delta = (unit ? "等级  " : "") + ui.number(row.original) + "   →   "
+                        + ui.number(session.value(row)) + (row.entry.material != null ? " 点" : "");
                 ui.put(detail, ui.text(delta, 14, PINK, true), -1, -2);
                 detail.setOnClickListener(v -> { dialog.dismiss(); edit(row); });
                 Glyph undo = ui.icon(RESET, BLUE, 20);
@@ -640,6 +660,7 @@ public final class EditorActivity extends Activity {
                         + "２　点条目，输入数量或等级，点「加入修改」。\n"
                         + "３　点右上角「写入」，核对当前存档后点「写入游戏」。返回时游戏会重新载入。"
                         + "进度未变时，可在「账户信息」撤回上次写入。\n\n"
+                        + "强化材料\n在「物品修改」中搜罐名或点「强化材料」。按个数折算或设置通用点数，之后在游戏中使用。直连需要游戏 ９１４８ 或更高版本。\n\n"
                         + "文件模式\n点左上角打开游戏导出的存档文件。修改后另存副本，在游戏内手动导入。两种模式相互独立。")
                 .setPositiveButton("知道了", null).show();
     }

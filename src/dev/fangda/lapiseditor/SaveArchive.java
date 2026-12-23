@@ -107,13 +107,15 @@ final class SaveArchive {
         return new SaveArchive(files, manifest.optString("profile_name", ""));
     }
 
+    boolean isLinked() { return !files.containsKey(MANIFEST); }
+
     JSONObject campaign() throws JSONException {
         // Always start from unmodified bytes, including after an undo or a failed export.
         return parse(files.get(CAMPAIGN));
     }
 
     byte[] encodeCopy(JSONObject campaign) throws IOException, JSONException {
-        if (!files.containsKey(MANIFEST)) throw new IOException("直连数据只能写回当前游戏");
+        if (isLinked()) throw new IOException("直连数据只能写回当前游戏");
         byte[] campaignBytes = encode(campaign);
         JSONObject manifest = parse(files.get(MANIFEST));
         JSONObject entry = manifest.getJSONObject("entries").getJSONObject(CAMPAIGN);
