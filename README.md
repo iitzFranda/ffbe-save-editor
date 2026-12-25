@@ -2,13 +2,13 @@
 
 **[下载存档编辑器 v0.3.0（Android APK，约 19.6 MiB）](https://github.com/iitzFranda/ffbe-save-editor/releases/download/v0.3.0/lapis-editor-v0.3.0.apk)** · [更新说明与 SHA-256 校验值](https://github.com/iitzFranda/ffbe-save-editor/releases/tag/v0.3.0)
 
-**[下载配套游戏简中独立版 9147（约 156 MiB）](https://github.com/iitzFranda/ffbe-offline/releases/download/v0.2.11-zh-cn.3/exvius-offline-v0.2.11-zh-cn.3.apk)** · [游戏版本说明](https://github.com/iitzFranda/ffbe-offline/releases/tag/v0.2.11-zh-cn.3)
+**[下载配套游戏简中独立版 9150（330.4 MiB）](https://github.com/iitzFranda/ffbe-offline/releases/download/v0.2.11-zh-cn.6/exvius-offline-v0.2.11-zh-cn.6.apk)** · [游戏版本说明](https://github.com/iitzFranda/ffbe-offline/releases/tag/v0.2.11-zh-cn.6)
 
 支持 Android 11 及以上。可直接修改当前游戏存档，也可编辑游戏导出的 `exvius-save-1` 存档 ZIP。物品、装备和经验数据基于 r54，无需联网或 Root。
 
 ## 物品修改 → 强化材料（开发版 0.4.0）
 
-直连修改强化材料需要简中游戏 **9148**。上方的已发布版本 0.3.0 和游戏 9147 仍支持原有的编辑范围。修改器 0.4.0 连接游戏 9147 时，强化材料只读，未提供的余额显示为「—」。也可直接编辑 r54 导出的存档 ZIP。
+直连修改强化材料需要开发版修改器 **0.4.0** 和简中游戏 **9148 及以上**，包括上方的 9150。已发布的修改器 0.3.0 与游戏 9150 可继续使用原有直连功能。修改器 0.4.0 连接游戏 9147 时，强化材料只读，未提供的余额显示为「—」。也可直接编辑 r54 导出的存档 ZIP。
 
 1. 在「物品修改」选「强化材料」，或在「全部」里搜「罐」、英文名、编号。每类共用点数只显示一行。点开后可在迷你、普通、国王等规格间切换。
 2. 用「按个数增加」输入数量，查看折算结果。例如 20 个国王爆破罐会在现有余额上加 200,000 点极限技经验。也可以用「设置总点数」直接设定余额。
